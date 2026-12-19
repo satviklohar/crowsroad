@@ -55,7 +55,7 @@ A gamepad also works: left stick steers, triggers drive and brake, A opens the d
 
 ## Phone controls
 
-The wheel rotates 270° in either direction. A 120° thumb sweep reaches full lock. Small movements near the center give you finer control, and the wheel returns to center when released.
+The wheel rotates 270° in either direction. A 75° thumb sweep around the rim reaches full lock. You can also start on the angle display in the center and slide left or right. Small movements near the center give you finer control, and the wheel returns to center when released.
 
 Tap **START** to crank the engine. Hold **GAS** with your right thumb and drag around the rim of the steering wheel with your left thumb. Release the wheel to straighten up. Hold **BRAKE** to slow down and release it when stopped. Keep holding it after stopping to reverse. The start button becomes **DOORS** once the engine is running.
 
