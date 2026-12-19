@@ -1358,7 +1358,7 @@ function makeBus(route,isPlayer,parent){
     for(const s of [1,-1]){
       const pivot=new THREE.Group();swP.add(pivot);
       const hand=buildHand(s,handSkin,nail);hand.position.x=.25;pivot.add(hand);
-      const upper=armSection(sleeve,[[54,0],[62,.38],[57,.92],[55,1]]);
+      const upper=armSection(sleeve,[[0,-.36],[54,-.31],[66,-.17],[65,0],[62,.38],[57,.92],[55,1]]);
       const fore=armSection(sleeve,[[55,0],[59,.1],[56,.24],[54,.33],[56,.36],[53,.41],[46,.78],[47,.88],[43,.94],[44,1]]);
       const cuff=armSection(cuffM,[[45,0],[46,.07],[44,.12],[44,.82],[45,.89],[44,.98],[30,1],[0,1]]);
 
@@ -1366,7 +1366,7 @@ function makeBus(route,isPlayer,parent){
       body.add(upper,fore,cuff,elbow);
       const watch=s>0?driverWatch():null;
       if(watch)body.add(watch);
-      res.arms.push({s,pivot,hand,upper,fore,cuff,elbow,watch,base:s>0?-.75:-Math.PI+.75,shoulder:new THREE.Vector3(.62+s*.21,1.8,4.56)});
+      res.arms.push({s,pivot,hand,upper,fore,cuff,elbow,watch,base:s>0?-.62:-Math.PI+.62,shoulder:new THREE.Vector3(.62+s*.21,1.8,4.56)});
     }
     const torso=new THREE.Mesh(BX(.46,.6,.28),sleeve);torso.position.set(.62,1.6,4.34);body.add(torso);res.torso=torso;
     const legs=new GB(),pants=col(0x23293a),shoe=col(0x111111);
@@ -1642,8 +1642,8 @@ function fitSection(mesh,from,to){
   mesh.quaternion.setFromRotationMatrix(armFrame.makeBasis(armSide,armAxis,armFront));
 }
 const _w=new THREE.Vector3(),_e=new THREE.Vector3(),_dd=new THREE.Vector3(),_pp=new THREE.Vector3(),_c2=new THREE.Vector3(),_c3=new THREE.Vector3();
-// A third of a revolution consists of a pull and a push. Drive the contact
-// points from wheel travel so reversing mid-stroke retraces the same path.
+// Each half-turn has two transfers: reach over the holding hand,
+// then bring that hand back beneath the raised forearm.
 function poseGrips(dt){
   const m=busModel,wheel=m.sw.rotation.z,travel=Math.abs(wheel),dir=Math.sign(wheel);
   const speed=(wheel-m.prevWheel)/Math.max(dt,.001);
@@ -1657,35 +1657,43 @@ function poseGrips(dt){
   m.torso.position.x=.62+.018*m.lean;
   m.head.position.x=.62+.035*m.lean;
   m.head.rotation.y=.21*m.lean;
+  // Start early at speed, but finish a reach even if the wheel stops.
+  // Separate thresholds keep small steering corrections from triggering a swap.
+  const predicted=travel+clamp(dir*speed*.115,-.54,.54);
+  const last=dir*m.gripTarget;
+  let target=0;
+  for(let i=0;i<4;i++){
+    const threshold=Math.floor(i/2)*Math.PI+(i%2===0?1.16:2.34);
+    if(predicted>=threshold+(last>i?-.10:.07))target=i+1;
+  }
+  m.gripTarget=dir*target;
+  const rate=3.25+.24*Math.abs(speed);
+  const delta=clamp(m.gripTarget-m.gripPhase,-rate*dt,rate*dt);
+  // Show both grips closed for at least one frame at each handoff.
+  const boundary=delta>0?Math.floor(m.gripPhase)+1:Math.ceil(m.gripPhase)-1;
+  m.gripPhase+=Math.abs(delta)>=Math.abs(boundary-m.gripPhase)?boundary-m.gripPhase:delta;
+  const phase=Math.abs(m.gripPhase),lead=Math.sign(m.gripPhase);
+  const cycle=Math.floor(phase/2),progress=phase-2*cycle;
   for(const a of m.arms){
-    const pull=a.s===dir;
-    let offset=0,release=0;
-    const stroke=WHEEL_LOCK/3;
-    for(let i=0;i<3;i++){
-      const start=i*stroke+(pull?1.07:(i===0?.26:.12));
-      const end=i*stroke+(pull?(i===2?stroke:stroke+.09):1.04);
-      const u=clamp((travel-start)/(end-start),0,1);
-      // Rounded ends and a near-constant sliding speed through the middle.
-      const t=Math.min(u,1-u),ramp=.18;
-      const distance=(t<ramp?t*t/(2*ramp):t-ramp/2)/(1-ramp);
-      offset+=stroke*(u<.5?distance:1-distance);
-      release+=smooth(clamp(t/.2,0,1));
-    }
-    const angle=a.base+wheel-dir*offset;
+    const over=a.s===lead;
+    const u=clamp(progress-(over?0:1),0,1);
+    const open=smooth(clamp(Math.min(u,1-u)/.24,0,1));
+    const lift=Math.sin(Math.PI*u)**2;
+    // The planted hand stays on its rim anchor until its partner has landed.
+    const t=Math.min(u,1-u),ramp=.22;
+    const d=(t<ramp?t*t/(2*ramp):t-ramp/2)/(1-ramp);
+    const step=u<.5?d:1-d;
+    const angle=a.base+wheel-lead*Math.PI*(cycle+step);
     a.angle=a.pivot.rotation.z=angle;
-    // Keep the palm against the rim. Relax the thumb and fingers during
-    // the slide, then curl them back around the rim when motion stops.
-    const moving=clamp(Math.abs(speed)/1.6,0,1);
-    const target=release*moving;
-    a.loose=lerp(a.loose||0,target,1-Math.exp(-dt*(target>a.loose?36:19)));
-    const loose=a.loose;
-    a.hand.position.set(.25+.003*loose,0,.009*loose);
-    const reach=-a.s*Math.sin(angle-a.base);
-    a.hand.rotation.set(a.s*(.055*reach+.07*loose),-.085*loose,-.14*(angle-a.base));
-    a.hand.userData.grip(.56*loose);
-    a.raise=.21*Math.max(0,reach)+.07*loose;
-    a.shoulder.set(.62+.024*m.lean+a.s*.21,1.8+.018*reach,
-      4.48+.055*Math.max(0,reach)-a.s*.024*m.lean);
+    a.hand.position.set(.25+(over ? .025 : -.134)*lift,0,(over ? .135 : .078)*lift);
+    a.hand.rotation.set(a.s*(over ? .26 : -.16)*lift,-.28*lift,
+      -.13*(angle-a.base)-lead*.22*lift);
+    a.hand.userData.grip(.88*open);
+    const crossed=Math.sin(Math.PI*progress*.5)**2;
+    a.raise=over?crossed:0;
+    const reach=smooth(clamp((-a.s*(angle-a.base)-.32)/1.3,0,1));
+    a.shoulder.set(.62+.018*m.lean+a.s*(.21-.085*reach),
+      1.795+.018*a.raise,4.48+.067*reach+.032*crossed);
   }
 }
 // Constrain the elbow to the intersection of the two arm-length spheres.
@@ -2945,8 +2953,8 @@ function resetPlayer(){
   P.x=BAYX[1];P.z=HALL.z0+23;P.h=0;P.fx=0;P.fz=1;P.rx=-1;P.rz=0;
   Object.assign(P,{v:0,vy:0,r:0,y:0,pitch:0,roll:0,rollV:0,pitchB:0,pitchBV:0,hwS:null,steer:0,doorTarget:0,ind:0,dmg:0,hitCD:0,lastNode:null,curEdge:DEPOT_EDGE,curS:GATE.x-DEPOT_EDGE.sx,atStop:null,aLong:0,aLat:0,revHold:0,retarder:0,gear:1,shift:0,rpm:0,pressure:0,throttle:0,lookAhead:0,slip:0,speedT:0,speedCD:0,allDone:false,engine:false,cranking:0,inDepot:true});
   busModel.doorOpen=0;lastRpm=0;busModel.prevWheel=busModel.sw.rotation.z=0;
-  busModel.wheelSpeed=busModel.turnSpeed=busModel.lean=0;
-  for(const arm of busModel.arms)arm.loose=arm.flex=0;
+  busModel.wheelSpeed=busModel.turnSpeed=busModel.lean=busModel.gripTarget=busModel.gripPhase=0;
+  for(const arm of busModel.arms)arm.flex=0;
 }
 function startShift(resume){
   store.set('ct42.settings',settings);

@@ -24,7 +24,7 @@ All three use a 12-metre chassis. The Apex has the most torque for climbing, the
 
 ## Features
 
-- Driver's-seat view with a full bus interior, working side mirrors, a live instrument cluster and a driver who uses push-pull steering
+- Driver's-seat view with a full bus interior, working side mirrors, a live instrument cluster and a driver who reaches hand over hand on tight turns
 - Six-speed automatic gearbox with a diesel torque curve, air brakes, axle load transfer and passenger weight
 - Tyre grip and sliding, black ice, hills, suspension and collisions
 - Live traffic: city cars that obey traffic lights, rival bus lines, highway traffic that overtakes slow vehicles
