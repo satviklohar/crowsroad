@@ -1655,18 +1655,16 @@ function poseGrips(dt){
   const previous=dir*busModel.gripGoal;
   // Different thresholds for winding and unwinding prevent grip chatter
   // when a bend needs small corrections near the changeover point.
-  const stride=isTouch ? TOUCH_LOCK/2 : 2.72;
+  const stride=WHEEL_LOCK/3;
   const unwind=clamp(-dir*busModel.turnSpeed/3.5,0,1);
-  const first=previous>=1 ? .81+.15*unwind : .99;
-  const second=previous>=2 ? 1.78+.14*unwind : 1.98;
-  let goal=travel>=second?2:travel>=first?1:0;
-  if(isTouch){
-    // Repeat the crossover for the extra travel without wrapping the wrist.
-    if(travel>=stride+(previous>=3 ? .81+.15*unwind:.99))goal=3;
-    if(travel>=stride+(previous>=4 ? 1.78+.14*unwind:1.98))goal=4;
+  let goal=0;
+  for(let pair=0;pair<3;pair++){
+    const local=travel-pair*stride;
+    if(local>=(previous>=2*pair+1 ? .72+.14*unwind : .88))goal=2*pair+1;
+    if(local>=(previous>=2*pair+2 ? 1.56+.14*unwind : 1.76))goal=2*pair+2;
   }
   busModel.gripGoal=dir*goal;
-  const rate=clamp(2.65+Math.abs(busModel.turnSpeed)*(isTouch ? .58 : .31),2.65,isTouch?6.8:3.8);
+  const rate=clamp(2.65+Math.abs(busModel.turnSpeed)*.68,2.65,7.8);
   busModel.gripPhase+=clamp(busModel.gripGoal-busModel.gripPhase,-rate*dt,rate*dt);
   const phase=busModel.gripPhase;
   const lead=Math.sign(phase),progress=Math.abs(phase),cycle=Math.floor(progress/2);
@@ -2471,8 +2469,8 @@ function bindTouch(id,key,onPress){
 bindTouch('tGas','gas');bindTouch('tBrake','brake');bindTouch('tHorn','horn');
 // on-screen steering wheel: drag round it like a real wheel; it springs back to centre when released
 const wheelEl=$('tWheel'),wheelSvg=wheelEl.querySelector('svg');
-// Three quarters of a turn from centre, reachable in a single thumb sweep.
-const TOUCH_LOCK=1.5*Math.PI,TOUCH_GAIN=3.6;
+// One full turn from centre, reachable in a single thumb sweep.
+const WHEEL_LOCK=2*Math.PI,TOUCH_GAIN=360/75;
 const wheelDegrees=$('wheelDegrees');
 let slideX=null,slideScale=0;
 let wheelAng=0,wheelPid=null,wheelLast=null,usingWheel=false;
@@ -2486,18 +2484,18 @@ wheelEl.addEventListener('pointerdown',e=>{
   const r=wheelEl.getBoundingClientRect();
   const hub=Math.hypot(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2)<r.width*.24;
   slideX=hub?e.clientX:null;
-  slideScale=TOUCH_LOCK/(r.width*.4);
+  slideScale=WHEEL_LOCK/(r.width*.4);
   audio.init();
 });
 wheelEl.addEventListener('pointermove',e=>{
   if(e.pointerId!==wheelPid)return;
   if(slideX!==null){
-    wheelAng=clamp(wheelAng+(e.clientX-slideX)*slideScale,-TOUCH_LOCK,TOUCH_LOCK);
+    wheelAng=clamp(wheelAng+(e.clientX-slideX)*slideScale,-WHEEL_LOCK,WHEEL_LOCK);
     slideX=e.clientX;
     return;
   }
   const a=wheelAngleAt(e);
-  if(a!==null&&wheelLast!==null)wheelAng=clamp(wheelAng+TOUCH_GAIN*angDiff(wheelLast,a),-TOUCH_LOCK,TOUCH_LOCK);
+  if(a!==null&&wheelLast!==null)wheelAng=clamp(wheelAng+TOUCH_GAIN*angDiff(wheelLast,a),-WHEEL_LOCK,WHEEL_LOCK);
   wheelLast=a;
 });
 for(const event of ['pointerup','pointercancel','lostpointercapture'])wheelEl.addEventListener(event,e=>{
@@ -2506,7 +2504,7 @@ for(const event of ['pointerup','pointercancel','lostpointercapture'])wheelEl.ad
 function updateTouchWheel(dt){
   if(wheelPid===null)wheelAng*=Math.exp(-dt*7.5);
   if(Math.abs(wheelAng)<.002)wheelAng=0;
-  const input=wheelAng/TOUCH_LOCK;
+  const input=wheelAng/WHEEL_LOCK;
   touchState.steer=input*(.64+.36*Math.abs(input));
   wheelSvg.style.transform=`rotate(${wheelAng}rad)`;
   const deg=Math.round(wheelAng*180/Math.PI);
@@ -2721,9 +2719,11 @@ function contact(nx,nz,d,what,pen){
 }
 function updatePlayer(dt,I){
   const spd=Math.abs(P.v);
-  const maxSteer=.6/(1+spd*spd/230);
+  // More lock for tight corners, tapering toward the previous limit at speed.
+  const extraLock=.2*clamp(1-spd*spd/225,0,1);
+  const maxSteer=(.6+extraLock)/(1+spd*spd/230);
   const tgt=I.st*maxSteer;const back=Math.abs(tgt)<Math.abs(P.steer)||tgt*P.steer<0;
-  const rate=(back?1.9:1.24)/(1+spd*.055);
+  const rate=(back?2.65:1.85)/(1+spd*.055);
   P.steer+=clamp(tgt-P.steer,-rate*dt,rate*dt);
   let drive=0,braking=0;
   if(!I.brk||I.thr||I.hb||!P.engine||P.doorTarget||busModel.doorOpen>.02)P.revHold=0;
@@ -3305,12 +3305,12 @@ function frame(now){
   busModel.g.position.set(P.x,P.y,P.z);busModel.g.rotation.set(-P.pitch,P.h,0);
   busModel.body.rotation.z=P.roll;busModel.body.rotation.x=P.pitchB;
   animateBus(busModel,playing?P.v:0,P.steer,dt,P.doorTarget>0,P.braking||Math.abs(P.v)<.2,P.ind,blinkOn);
-  const steeringTarget=isTouch&&usingWheel ? -wheelAng : -P.steer*5;
+  const steeringTarget=isTouch&&usingWheel ? -wheelAng : -P.steer*(WHEEL_LOCK/.8);
   if(state==='menu')busModel.sw.rotation.z=0;
   else if(playing){
     const diff=steeringTarget-busModel.sw.rotation.z;
     // Ease the wheel into and out of lock without a constant-speed snap.
-    const limit=isTouch?7.2:3.5;
+    const limit=7.5;
     const desired=clamp(diff*15,-limit,limit);
     busModel.wheelSpeed=lerp(busModel.wheelSpeed,desired,1-Math.exp(-dt*22));
     const motion=busModel.wheelSpeed*dt;
